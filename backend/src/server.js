@@ -13,6 +13,7 @@ import notFound from "./middleware/notFound.js";
 import errorHandler from "./middleware/errorHandler.js";
 
 import playlistRoutes from "./routes/playlist.routes.js";
+import flowRequestRoutes from "./routes/flow-request.routes.js";
 
 dotenv.config();
 
@@ -56,6 +57,7 @@ app.use("/api/health", healthRoutes);
 app.use("/api/auth", authRoutes);
 app.use("/api/oauth", oauthRoutes);
 app.use("/api/verseflow", verseflowRoutes);
+app.use("/api/flow-requests", flowRequestRoutes);
 app.use("/api/playlists", playlistRoutes);
 
 // Error handling
