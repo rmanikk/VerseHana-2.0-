@@ -1,27 +1,20 @@
 
 import { query } from "../config/database.js";
 
-const VALID_MOODS = [
-  "happy",
-  "calm",
-  "rain",
-  "night",
-  "love",
-  "focus",
-  "party",
-  "sad",
-];
-
 function validateOnboarding(body) {
   const { selectedMood, favoriteArtistIds } = body ?? {};
 
-  if (!VALID_MOODS.includes(selectedMood)) {
+  if (
+    typeof selectedMood !== "string" ||
+    !/^[a-z0-9]+(?:-[a-z0-9]+)*$/i.test(selectedMood) ||
+    selectedMood.length > 100
+  ) {
     return false;
   }
 
   if (
     !Array.isArray(favoriteArtistIds) ||
-    favoriteArtistIds.length > 30 ||
+    favoriteArtistIds.length > 6 ||
     !favoriteArtistIds.every(
       (id) =>
         typeof id === "string" &&

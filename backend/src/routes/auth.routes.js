@@ -27,7 +27,10 @@ import {
   saveOnboarding,
 } from "../controllers/onboarding.controller.js";
 
-import { getArtistSpotlight } from "../controllers/artist.controller.js";
+import {
+  getMoodCatalogue,
+  getArtistSpotlight,
+} from "../controllers/catalogue.controller.js";
 
 const router = express.Router();
 
@@ -76,6 +79,7 @@ router.post("/logout", refreshLimiter, logout);
 
 router.get("/me", authenticateToken, getCurrentUser);
 router.get("/onboarding", authenticateToken, getOnboarding);
+router.get("/moods", authenticateToken, getMoodCatalogue);
 router.get(
   "/artists/spotlight",
   authenticateToken,

@@ -20,6 +20,7 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import {
+  getMoodCatalogue,
   getArtistSpotlight,
   saveOnboarding,
   type Artist,
@@ -39,21 +40,28 @@ const COLORS = {
 
 const MAX_ARTISTS = 6;
 
-const MOODS: {
-  id: Mood;
-  title: string;
-  emoji: string;
-  description: string;
-}[] = [
-  { id: "happy", title: "Happy", emoji: "😊", description: "Bright and uplifting" },
-  { id: "calm", title: "Calm", emoji: "😌", description: "Peaceful and relaxed" },
-  { id: "rain", title: "Rain", emoji: "🌧️", description: "Reflective and dreamy" },
-  { id: "night", title: "Night", emoji: "🌙", description: "For the late hours" },
-  { id: "love", title: "Love", emoji: "❤️", description: "Warm and heartfelt" },
-  { id: "focus", title: "Focus", emoji: "💪", description: "Clear your mind" },
-  { id: "party", title: "Party", emoji: "🎉", description: "Energy and excitement" },
-  { id: "sad", title: "Sad", emoji: "😢", description: "Music for reflection" },
-];
+function getMoodEmoji(slug: string): string {
+  switch (slug) {
+    case "calm":
+      return "🌿";
+    case "focus":
+      return "🎯";
+    case "happy":
+      return "😊";
+    case "love":
+      return "💗";
+    case "night":
+      return "🌙";
+    case "party":
+      return "🎉";
+    case "rain":
+      return "🌧️";
+    case "sad":
+      return "😔";
+    default:
+      return "🎵";
+  }
+}
 
 const FEATURES = [
   {
@@ -93,10 +101,13 @@ const FEATURES = [
 export default function OnboardingScreen() {
   const [step, setStep] = useState(0);
 
-  const [selectedMood, setSelectedMood] = useState<Mood | null>(null);
+  const [selectedMood, setSelectedMood] = useState<string | null>(null);
+  const [moods, setMoods] = useState<Mood[]>([]);
   const [selectedArtistIds, setSelectedArtistIds] = useState<string[]>([]);
   const [artists, setArtists] = useState<Artist[]>([]);
 
+  const [moodLoading, setMoodLoading] = useState(true);
+  const [moodReload, setMoodReload] = useState(0);
   const [artistLoading, setArtistLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -132,6 +143,42 @@ export default function OnboardingScreen() {
       loops.forEach((loop) => loop.stop());
     };
   }, [featureAnimations]);
+
+  // Load the available moods from the VerseServer catalogue.
+  useEffect(() => {
+    let active = true;
+
+    async function loadMoods() {
+      setMoodLoading(true);
+      setError("");
+
+      try {
+        const result = await getMoodCatalogue();
+
+        if (active) {
+          setMoods(result);
+        }
+      } catch (err) {
+        if (active) {
+          setError(
+            err instanceof Error
+              ? err.message
+              : "Unable to load moods. Please try again."
+          );
+        }
+      } finally {
+        if (active) {
+          setMoodLoading(false);
+        }
+      }
+    }
+
+    loadMoods();
+
+    return () => {
+      active = false;
+    };
+  }, [moodReload]);
 
   // Load a maximum of six artists for the selected mood.
   useEffect(() => {
@@ -300,49 +347,68 @@ export default function OnboardingScreen() {
 
               <Text style={styles.selectionHint}>CHOOSE YOUR MOOD</Text>
 
-              <View style={styles.moodGrid}>
-                {MOODS.map((mood) => {
-                  const selected = selectedMood === mood.id;
+              {moodLoading ? (
+                <View style={styles.loadingContainer}>
+                  <VerseHanaLoader size="sm" />
+                  <Text style={styles.loadingText}>Loading moods...</Text>
+                </View>
+              ) : moods.length > 0 ? (
+                <View style={styles.moodGrid}>
+                  {moods.map((mood) => {
+                    const selected = selectedMood === mood.slug;
 
-                  return (
-                    <Pressable
-                      key={mood.id}
-                      onPress={() => {
-                        setSelectedMood(mood.id);
-                        setError("");
-                      }}
-                      accessibilityRole="radio"
-                      accessibilityState={{ selected }}
-                      style={[
-                        styles.moodCard,
-                        selected && styles.cardSelected,
-                      ]}
-                    >
-                      <LinearGradient
-                        colors={
-                          selected
-                            ? ["#17413D", "#102020"]
-                            : ["#102020", "#0B1716"]
-                        }
-                        style={styles.moodGradient}
+                    return (
+                      <Pressable
+                        key={mood.id}
+                        onPress={() => {
+                          setSelectedMood(mood.slug);
+                          setError("");
+                        }}
+                        accessibilityRole="radio"
+                        accessibilityState={{ selected }}
+                        style={[
+                          styles.moodCard,
+                          selected && styles.cardSelected,
+                        ]}
                       >
-                        <Text style={styles.moodEmoji}>{mood.emoji}</Text>
+                        <LinearGradient
+                          colors={
+                            selected
+                              ? ["#17413D", "#102020"]
+                              : ["#102020", "#0B1716"]
+                          }
+                          style={styles.moodGradient}
+                        >
+                          <Text style={styles.moodEmoji}>{getMoodEmoji(mood.slug)}</Text>
 
-                        <View style={styles.moodTextContainer}>
-                          <Text style={styles.moodTitle}>{mood.title}</Text>
-                          <Text style={styles.moodDescription}>
-                            {mood.description}
-                          </Text>
-                        </View>
+                          <View style={styles.moodTextContainer}>
+                            <Text style={styles.moodTitle}>{mood.name}</Text>
+                          </View>
 
-                        {selected && (
-                          <Text style={styles.selectedCheck}>✓</Text>
-                        )}
-                      </LinearGradient>
-                    </Pressable>
-                  );
-                })}
-              </View>
+                          {selected && (
+                            <Text style={styles.selectedCheck}>✓</Text>
+                          )}
+                        </LinearGradient>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              ) : (
+                <View style={styles.loadingContainer}>
+                  <Text style={styles.emptyText}>
+                    {error || "No moods are available right now."}
+                  </Text>
+                  <Pressable
+                    onPress={() => {
+                      setError("");
+                      setMoodReload((previous) => previous + 1);
+                    }}
+                    style={styles.retryButton}
+                  >
+                    <Text style={styles.retryText}>Try again</Text>
+                  </Pressable>
+                </View>
+              )}
             </>
           )}
 
@@ -355,7 +421,9 @@ export default function OnboardingScreen() {
 
               <Text style={styles.subtitle}>
                 Discover artists picked around your{" "}
-                {selectedMood ?? "selected"} mood. Choose your favourites.
+                {moods.find((mood) => mood.slug === selectedMood)?.name ??
+                  "selected"}{" "}
+                mood. Choose your favourites.
               </Text>
 
               <View style={styles.artistHeader}>

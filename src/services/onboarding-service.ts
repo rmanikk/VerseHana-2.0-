@@ -1,26 +1,26 @@
-
 import { API } from "@/constants/api";
 import { authStorage } from "@/services/auth-storage";
 
-export type Mood =
-  | "happy"
-  | "calm"
-  | "rain"
-  | "night"
-  | "love"
-  | "focus"
-  | "party"
-  | "sad";
+export type Mood = {
+  id: string;
+  name: string;
+  slug: string;
+  description: string | null;
+  artistCount: number;
+};
 
 export type Artist = {
   id: string;
   name: string;
   imageUrl: string | null;
-  youtubeUrl: string | null;
+  slug?: string;
+  bio?: string | null;
+  genres?: { id: string; name: string; slug: string }[];
+  moods?: { id: string; name: string; slug: string }[];
 };
 
 export type OnboardingPreferences = {
-  selectedMood: Mood;
+  selectedMood: string;
   favoriteArtistIds: string[];
 };
 
@@ -57,11 +57,15 @@ async function authenticatedRequest(
   return data;
 }
 
-export async function getArtistSpotlight(
-  mood: Mood
-): Promise<Artist[]> {
-  const url = `${API.artists.spotlight}?mood=${encodeURIComponent(mood)}`;
+export async function getMoodCatalogue(): Promise<Mood[]> {
+  const data = await authenticatedRequest(API.catalogue.moods, "GET");
+  return data.moods as Mood[];
+}
 
+export async function getArtistSpotlight(
+  moodSlug: string
+): Promise<Artist[]> {
+  const url = `${API.artists.spotlight}?mood=${encodeURIComponent(moodSlug)}`;
   const data = await authenticatedRequest(url, "GET");
 
   return data.artists as Artist[];
@@ -69,7 +73,6 @@ export async function getArtistSpotlight(
 
 export async function getOnboarding(): Promise<OnboardingData> {
   const data = await authenticatedRequest(API.onboarding.get, "GET");
-
   return data.onboarding;
 }
 

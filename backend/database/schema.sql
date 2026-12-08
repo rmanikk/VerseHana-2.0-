@@ -128,6 +128,10 @@ CREATE TABLE IF NOT EXISTS user_onboarding_preferences (
 
     music_preferences JSONB NOT NULL DEFAULT '[]'::jsonb,
 
+    selected_mood VARCHAR(100),
+
+    favorite_artist_ids JSONB NOT NULL DEFAULT '[]'::jsonb,
+
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
     updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -139,5 +143,8 @@ CREATE TABLE IF NOT EXISTS user_onboarding_preferences (
         CHECK (jsonb_typeof(pulse_interests) = 'array'),
 
     CONSTRAINT valid_music_preferences
-        CHECK (jsonb_typeof(music_preferences) = 'array')
+        CHECK (jsonb_typeof(music_preferences) = 'array'),
+
+    CONSTRAINT valid_favorite_artist_ids
+        CHECK (jsonb_typeof(favorite_artist_ids) = 'array')
 );

@@ -1,4 +1,3 @@
-
 const API_BASE_URL = process.env.EXPO_PUBLIC_API_URL;
 
 if (!API_BASE_URL) {
@@ -13,7 +12,6 @@ export const API = {
     login: `${API_BASE_URL}/api/auth/login`,
     verifyEmail: `${API_BASE_URL}/api/auth/verify-email`,
     resendOtp: `${API_BASE_URL}/api/auth/resend-otp`,
-
     refresh: `${API_BASE_URL}/api/auth/refresh`,
     logout: `${API_BASE_URL}/api/auth/logout`,
     me: `${API_BASE_URL}/api/auth/me`,
@@ -24,11 +22,21 @@ export const API = {
     facebook: `${API_BASE_URL}/api/oauth/facebook`,
     completeSignup: `${API_BASE_URL}/api/oauth/complete-signup`,
   },
+
   onboarding: {
-  get: `${API_BASE_URL}/api/auth/onboarding`,
-  save: `${API_BASE_URL}/api/auth/onboarding`,
-},
-artists: {
-  spotlight: `${API_BASE_URL}/api/auth/artists/spotlight`,
-},
+    get: `${API_BASE_URL}/api/auth/onboarding`,
+    save: `${API_BASE_URL}/api/auth/onboarding`,
+  },
+
+  catalogue: {
+    moods: `${API_BASE_URL}/api/auth/moods`,
+  },
+
+  artists: {
+    spotlight: `${API_BASE_URL}/api/auth/artists/spotlight`,
+  },
+
+  pulse: {
+    profile: `${API_BASE_URL}/api/pulse/profile`,
+  },
 };
