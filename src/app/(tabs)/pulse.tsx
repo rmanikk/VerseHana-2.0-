@@ -2,6 +2,7 @@
 import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
 import {
+  ActivityIndicator,
   Alert,
   KeyboardAvoidingView,
   Platform,
@@ -12,10 +13,15 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { Colors, Radius, Spacing, Typography } from "@/constants/theme";
 import { router } from "expo-router";
+import {
+  createPulseProfile,
+  getMyPulseProfile,
+  type PulseProfile,
+} from "@/services/pulse-service";
 
 const theme = Colors.dark;
 
@@ -26,13 +32,50 @@ export default function PulseScreen() {
   const [step, setStep] = useState<PulseStep>("welcome");
   const [username, setUsername] = useState("");
   const [vote, setVote] = useState<VoteType>(null);
+  const [isLoadingProfile, setIsLoadingProfile] = useState(true);
+  const [isCreatingProfile, setIsCreatingProfile] = useState(false);
+  const [profile, setProfile] = useState<PulseProfile | null>(null);
+
+  useEffect(() => {
+    let isActive = true;
+
+    async function loadProfile() {
+      try {
+        const result = await getMyPulseProfile();
+
+        if (!isActive) return;
+
+        if (result.hasProfile && result.profile) {
+          setProfile(result.profile);
+          setStep("home");
+        } else {
+          setStep("welcome");
+        }
+      } catch (error) {
+        if (!isActive) return;
+
+        Alert.alert(
+          "Couldn't load Pulse",
+          error instanceof Error ? error.message : "Please try again."
+        );
+      } finally {
+        if (isActive) setIsLoadingProfile(false);
+      }
+    }
+
+    loadProfile();
+
+    return () => {
+      isActive = false;
+    };
+  }, []);
 
   const cleanUsername = username.trim();
   const isUsernameValid = /^[a-zA-Z0-9_]{3,16}$/.test(cleanUsername);
   const pulseUsername = `Verse${cleanUsername}`;
 
-  const handleContinue = () => {
-    if (!isUsernameValid) {
+  const handleContinue = async () => {
+    if (!isUsernameValid || isCreatingProfile) {
       Alert.alert(
         "Invalid username",
         "Use 3–16 letters, numbers, or underscores."
@@ -40,7 +83,19 @@ export default function PulseScreen() {
       return;
     }
 
-    setStep("home");
+    try {
+      setIsCreatingProfile(true);
+      const createdProfile = await createPulseProfile(pulseUsername);
+      setProfile(createdProfile);
+      setStep("home");
+    } catch (error) {
+      Alert.alert(
+        "Couldn't create your Pulse identity",
+        error instanceof Error ? error.message : "Please try again."
+      );
+    } finally {
+      setIsCreatingProfile(false);
+    }
   };
 
   const handleVote = (selectedVote: "up" | "down") => {
@@ -51,6 +106,15 @@ export default function PulseScreen() {
 
   const upvotes = 128 + (vote === "up" ? 1 : 0);
   const downvotes = 12 + (vote === "down" ? 1 : 0);
+
+  if (isLoadingProfile) {
+    return (
+      <View style={[styles.container, styles.loadingContainer]}>
+        <ActivityIndicator size="large" color={theme.primary} />
+        <Text style={styles.usernameHint}>Loading your Pulse profile...</Text>
+      </View>
+    );
+  }
 
   // WELCOME SCREEN
   if (step === "welcome") {
@@ -213,9 +277,16 @@ export default function PulseScreen() {
               !isUsernameValid && styles.disabledButton,
             ]}
             onPress={handleContinue}
+            disabled={!isUsernameValid || isCreatingProfile}
           >
-            <Text style={styles.primaryButtonText}>Continue</Text>
-            <Ionicons name="arrow-forward" size={20} color="#07191B" />
+            {isCreatingProfile ? (
+              <ActivityIndicator color="#07191B" />
+            ) : (
+              <Text style={styles.primaryButtonText}>Continue</Text>
+            )}
+            {!isCreatingProfile && (
+              <Ionicons name="arrow-forward" size={20} color="#07191B" />
+            )}
           </TouchableOpacity>
 
           <Text style={styles.bottomNote}>
@@ -476,6 +547,12 @@ function FeatureRow({
 }
 
 const styles = StyleSheet.create({
+  loadingContainer: {
+    alignItems: "center",
+    justifyContent: "center",
+    gap: Spacing.three,
+  },
+
   container: {
     flex: 1,
     backgroundColor: theme.background,
