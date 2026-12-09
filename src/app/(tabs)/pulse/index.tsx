@@ -23,9 +23,12 @@ import {
   getMyPulseProfile,
   getPulseFeed,
   castPulseVote,
+  getPulseReplies,
+  createPulseReply,
   type PulseProfile,
   type PulsePost,
-} from "@/services/pulse-service";
+  type PulseReply,
+} from "../../../services/pulse-service";
 
 const theme = Colors.dark;
 
@@ -43,6 +46,20 @@ export default function PulseScreen() {
   const [isLoadingProfile, setIsLoadingProfile] = useState(true);
   const [isCreatingProfile, setIsCreatingProfile] = useState(false);
   const [profile, setProfile] = useState<PulseProfile | null>(null);
+  const [expandedRepliesPostId, setExpandedRepliesPostId] =
+    useState<string | null>(null);
+  const [repliesByPost, setRepliesByPost] =
+    useState<Record<string, PulseReply[]>>({});
+  const [loadingRepliesPostId, setLoadingRepliesPostId] =
+    useState<string | null>(null);
+  const [sendingReplyPostId, setSendingReplyPostId] =
+    useState<string | null>(null);
+  const [replyDraft, setReplyDraft] = useState("");
+  const [replyTarget, setReplyTarget] = useState<{
+    postId: string;
+    replyId: string;
+    username: string;
+  } | null>(null);
 
   useEffect(() => {
     let isActive = true;
@@ -145,6 +162,154 @@ export default function PulseScreen() {
   };
 
 
+
+  const handleToggleReplies = async (postId: string) => {
+    if (expandedRepliesPostId === postId) {
+      setExpandedRepliesPostId(null);
+      setReplyTarget(null);
+      setReplyDraft("");
+      return;
+    }
+
+    setExpandedRepliesPostId(postId);
+    setReplyTarget(null);
+    setReplyDraft("");
+
+    if (Object.prototype.hasOwnProperty.call(repliesByPost, postId)) {
+      return;
+    }
+
+    setLoadingRepliesPostId(postId);
+
+    try {
+      const replies = await getPulseReplies(postId);
+
+      setRepliesByPost((current) => ({
+        ...current,
+        [postId]: replies,
+      }));
+    } catch (error) {
+      Alert.alert(
+        "Couldn't load replies",
+        error instanceof Error ? error.message : "Please try again."
+      );
+    } finally {
+      setLoadingRepliesPostId(null);
+    }
+  };
+
+  const handleSendReply = async (postId: string) => {
+    const content = replyDraft.trim();
+
+    if (!content) {
+      Alert.alert("Empty reply", "Write something before replying.");
+      return;
+    }
+
+    if (content.length > 500 || sendingReplyPostId) return;
+
+    const parentReplyId =
+      replyTarget?.postId === postId ? replyTarget.replyId : null;
+
+    setSendingReplyPostId(postId);
+
+    try {
+      const createdReply = await createPulseReply(
+        postId,
+        content,
+        parentReplyId
+      );
+
+      setRepliesByPost((current) => ({
+        ...current,
+        [postId]: [...(current[postId] || []), createdReply],
+      }));
+
+      setFeedPosts((current) =>
+        current.map((post) =>
+          post.id === postId
+            ? { ...post, reply_count: post.reply_count + 1 }
+            : post
+        )
+      );
+
+      setReplyDraft("");
+      setReplyTarget(null);
+    } catch (error) {
+      Alert.alert(
+        "Couldn't send reply",
+        error instanceof Error ? error.message : "Please try again."
+      );
+    } finally {
+      setSendingReplyPostId(null);
+    }
+  };
+
+  // Render replies recursively. Visual indentation stops increasing
+  // after two levels, but replies can continue to any depth.
+  function renderReply(
+    reply: PulseReply,
+    allReplies: PulseReply[],
+    depth = 0
+  ) {
+    const children = allReplies.filter(
+      (item) => item.parent_reply_id === reply.id
+    );
+
+    return (
+      <View
+        key={reply.id}
+        style={[
+          styles.replyThread,
+          depth > 0 && {
+            marginLeft: Math.min(depth, 2) * 16,
+            paddingLeft: Spacing.two,
+            borderLeftWidth: 2,
+            borderLeftColor: theme.border,
+          },
+        ]}
+      >
+        <View style={styles.replyItem}>
+          <View style={styles.replyAvatar}>
+            <Ionicons
+              name="person"
+              size={depth > 0 ? 12 : 14}
+              color={theme.primary}
+            />
+          </View>
+
+          <View style={styles.replyContent}>
+            <Text style={styles.replyUsername}>
+              {reply.username}
+            </Text>
+            <Text style={styles.replyText}>
+              {reply.content}
+            </Text>
+            <Text style={styles.replyTime}>
+              {new Date(reply.created_at).toLocaleString()}
+            </Text>
+          </View>
+        </View>
+
+        <TouchableOpacity
+          style={styles.replyToButton}
+          onPress={() =>
+            setReplyTarget({
+              postId: reply.post_id,
+              replyId: reply.id,
+              username: reply.username,
+            })
+          }
+        >
+          <Text style={styles.replyToText}>Reply</Text>
+        </TouchableOpacity>
+
+        {children.map((child) =>
+          renderReply(child, allReplies, depth + 1)
+        )}
+      </View>
+    );
+  }
 
   const cleanUsername = username.trim();
   const isUsernameValid = /^[a-zA-Z0-9_]{3,16}$/.test(cleanUsername);
@@ -418,14 +583,14 @@ export default function PulseScreen() {
 <TouchableOpacity
   activeOpacity={0.8}
   style={styles.composer}
-  onPress={() => router.push("/pulse/create-post")}
+  onPress={() => router.push("/(tabs)/pulse/create-post")}
 >
   <View style={styles.composerAvatar}>
     <Ionicons name="person" size={19} color={theme.background} />
   </View>
 
   <Text style={styles.composerPlaceholder}>
-    Share a song or VerseFlow...
+    Write a post, share a song or VerseFlow...
   </Text>
 
   <View style={styles.addButton}>
@@ -600,10 +765,133 @@ export default function PulseScreen() {
                     </TouchableOpacity>
                   </View>
 
-                  <Text style={styles.postTime}>
-                    {post.reply_count} replies
-                  </Text>
+                  <TouchableOpacity
+                    activeOpacity={0.7}
+                    onPress={() => handleToggleReplies(post.id)}
+                    style={styles.replyToggle}
+                  >
+                    <Ionicons
+                      name="chatbubble-outline"
+                      size={15}
+                      color={theme.primary}
+                    />
+                    <Text style={styles.replyToggleText}>
+                      {post.reply_count} replies
+                    </Text>
+                    <Ionicons
+                      name={
+                        expandedRepliesPostId === post.id
+                          ? "chevron-up"
+                          : "chevron-down"
+                      }
+                      size={15}
+                      color={theme.textSecondary}
+                    />
+                  </TouchableOpacity>
                 </View>
+
+                {expandedRepliesPostId === post.id && (
+                  <View style={styles.repliesPanel}>
+                    <Text style={styles.repliesHeading}>
+                      REPLIES
+                    </Text>
+
+                    {loadingRepliesPostId === post.id ? (
+                      <View style={styles.repliesLoading}>
+                        <ActivityIndicator
+                          size="small"
+                          color={theme.primary}
+                        />
+                        <Text style={styles.replyMuted}>
+                          Loading replies...
+                        </Text>
+                      </View>
+                    ) : (
+                      <>
+                        {(repliesByPost[post.id] || [])
+                          .filter((reply) => !reply.parent_reply_id)
+                          .map((reply) =>
+                            renderReply(
+                              reply,
+                              repliesByPost[post.id] || []
+                            )
+                          )}
+
+                        {(repliesByPost[post.id] || []).length === 0 && (
+                          <Text style={styles.replyMuted}>
+                            No replies yet. Start the conversation.
+                          </Text>
+                        )}
+                      </>
+                    )}
+
+                    {replyTarget?.postId === post.id && (
+                      <View style={styles.replyingTo}>
+                        <Text style={styles.replyMuted}>
+                          Replying to @{replyTarget.username}
+                        </Text>
+                        <TouchableOpacity
+                          onPress={() => setReplyTarget(null)}
+                        >
+                          <Ionicons
+                            name="close-circle"
+                            size={18}
+                            color={theme.textSecondary}
+                          />
+                        </TouchableOpacity>
+                      </View>
+                    )}
+
+                    <View style={styles.replyComposer}>
+                      <TextInput
+                        value={replyDraft}
+                        onChangeText={setReplyDraft}
+                        placeholder={
+                          replyTarget?.postId === post.id
+                            ? `Reply to @${replyTarget.username}...`
+                            : "Write a reply..."
+                        }
+                        placeholderTextColor={theme.textMuted}
+                        multiline
+                        maxLength={500}
+                        editable={sendingReplyPostId !== post.id}
+                        style={styles.replyInput}
+                      />
+
+                      <TouchableOpacity
+                        activeOpacity={0.75}
+                        disabled={
+                          !replyDraft.trim() ||
+                          sendingReplyPostId === post.id
+                        }
+                        onPress={() => handleSendReply(post.id)}
+                        style={[
+                          styles.replySendButton,
+                          (!replyDraft.trim() ||
+                            sendingReplyPostId === post.id) &&
+                            styles.replySendDisabled,
+                        ]}
+                      >
+                        {sendingReplyPostId === post.id ? (
+                          <ActivityIndicator
+                            size="small"
+                            color="#07191B"
+                          />
+                        ) : (
+                          <Ionicons
+                            name="send"
+                            size={17}
+                            color="#07191B"
+                          />
+                        )}
+                      </TouchableOpacity>
+                    </View>
+
+                    <Text style={styles.replyCharacterCount}>
+                      {replyDraft.length}/500
+                    </Text>
+                  </View>
+                )}
               </View>
             );
           })
@@ -1138,6 +1426,139 @@ const styles = StyleSheet.create({
   },
   activeVoteText: {
     color: "#07191B",
+  },
+  replyToggle: {
+    flexDirection: "row",
+    alignItems: "center",
+    alignSelf: "flex-start",
+    gap: 7,
+    marginTop: Spacing.two,
+    paddingVertical: 5,
+  },
+  replyToggleText: {
+    color: theme.primary,
+    fontSize: Typography.size.xs,
+    fontWeight: "700",
+  },
+  repliesPanel: {
+    marginTop: Spacing.three,
+    paddingTop: Spacing.three,
+    borderTopWidth: 1,
+    borderTopColor: theme.border,
+  },
+  repliesHeading: {
+    color: theme.textMuted,
+    fontSize: 10,
+    fontWeight: "800",
+    letterSpacing: 1.2,
+    marginBottom: Spacing.three,
+  },
+  repliesLoading: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: Spacing.two,
+    paddingVertical: Spacing.two,
+  },
+  replyThread: {
+    marginBottom: Spacing.three,
+  },
+  replyItem: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: Spacing.two,
+  },
+  replyAvatar: {
+    width: 30,
+    height: 30,
+    borderRadius: Radius.pill,
+    backgroundColor: theme.backgroundSelected,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  replyContent: {
+    flex: 1,
+  },
+  replyUsername: {
+    color: theme.text,
+    fontSize: Typography.size.xs,
+    fontWeight: "800",
+    marginBottom: 3,
+  },
+  replyText: {
+    color: theme.textSecondary,
+    fontSize: Typography.size.sm,
+    lineHeight: 20,
+  },
+  replyTime: {
+    color: theme.textMuted,
+    fontSize: 10,
+    marginTop: 4,
+  },
+  replyToButton: {
+    alignSelf: "flex-start",
+    marginLeft: 38,
+    marginTop: 5,
+    marginBottom: Spacing.two,
+  },
+  replyToText: {
+    color: theme.primary,
+    fontSize: Typography.size.xs,
+    fontWeight: "700",
+  },
+  nestedReply: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: Spacing.two,
+    marginLeft: 32,
+    marginTop: Spacing.two,
+    paddingLeft: Spacing.two,
+    borderLeftWidth: 2,
+    borderLeftColor: theme.border,
+  },
+  replyMuted: {
+    color: theme.textMuted,
+    fontSize: Typography.size.xs,
+    paddingVertical: Spacing.two,
+  },
+  replyingTo: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    marginTop: Spacing.two,
+  },
+  replyComposer: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: Spacing.two,
+    backgroundColor: theme.backgroundSelected,
+    borderRadius: Radius.md,
+    paddingHorizontal: Spacing.two,
+    marginTop: Spacing.two,
+  },
+  replyInput: {
+    flex: 1,
+    color: theme.text,
+    fontSize: Typography.size.sm,
+    minHeight: 42,
+    maxHeight: 100,
+    paddingVertical: Spacing.two,
+  },
+  replySendButton: {
+    width: 34,
+    height: 34,
+    borderRadius: Radius.pill,
+    backgroundColor: theme.primary,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  replySendDisabled: {
+    opacity: 0.45,
+  },
+  replyCharacterCount: {
+    color: theme.textMuted,
+    fontSize: 10,
+    textAlign: "right",
+    marginTop: 4,
   },
   createCommunity: {
     flexDirection: "row",

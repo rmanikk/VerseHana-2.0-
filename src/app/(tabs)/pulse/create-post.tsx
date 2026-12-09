@@ -326,7 +326,7 @@ export default function CreatePostScreen() {
         </TouchableOpacity>
 
         <Text style={styles.footerNote}>
-          Your community can discover and vote on your shared music.
+          Share your thoughts, music, and VerseFlow discoveries with the community.
         </Text>
       </ScrollView>
     </KeyboardAvoidingView>

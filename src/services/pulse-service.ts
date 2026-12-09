@@ -115,3 +115,43 @@ export async function castPulseVote(
 
   return data.vote;
 }
+
+
+export type PulseReply = {
+  id: string;
+  post_id: string;
+  parent_reply_id: string | null;
+  content: string;
+  created_at: string;
+  profile_id?: string;
+  username: string;
+  display_name: string;
+};
+
+export async function getPulseReplies(
+  postId: string
+): Promise<PulseReply[]> {
+  const data = await authenticatedRequest(
+    API.pulse.replies(postId),
+    "GET"
+  );
+
+  return data.replies as PulseReply[];
+}
+
+export async function createPulseReply(
+  postId: string,
+  content: string,
+  parentReplyId?: string | null
+): Promise<PulseReply> {
+  const data = await authenticatedRequest(
+    API.pulse.replies(postId),
+    "POST",
+    {
+      content,
+      ...(parentReplyId ? { parentReplyId } : {}),
+    }
+  );
+
+  return data.reply as PulseReply;
+}

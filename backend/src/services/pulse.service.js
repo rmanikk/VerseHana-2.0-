@@ -339,8 +339,8 @@ export async function createPulseReply(userId, postId, input) {
     return { ...inserted.rows[0], username: profile.username, display_name: profile.display_name };
   } catch (error) {
     await client.query("ROLLBACK");
-    if (error.code === "23503" || error.code === "P0001") {
-      throw createError("That reply is no longer available or cannot be nested further.");
+    if (error.code === "23503") {
+      throw createError("That reply is no longer available.");
     }
     throw error;
   } finally {
