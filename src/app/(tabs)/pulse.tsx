@@ -13,14 +13,18 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { RefreshControl } from "react-native";
 
 import { Colors, Radius, Spacing, Typography } from "@/constants/theme";
-import { router } from "expo-router";
+import { router, useFocusEffect } from "expo-router";
 import {
   createPulseProfile,
   getMyPulseProfile,
+  getPulseFeed,
+  castPulseVote,
   type PulseProfile,
+  type PulsePost,
 } from "@/services/pulse-service";
 
 const theme = Colors.dark;
@@ -31,7 +35,11 @@ type VoteType = "up" | "down" | null;
 export default function PulseScreen() {
   const [step, setStep] = useState<PulseStep>("welcome");
   const [username, setUsername] = useState("");
-  const [vote, setVote] = useState<VoteType>(null);
+  const [feedPosts, setFeedPosts] = useState<PulsePost[]>([]);
+  const [isLoadingFeed, setIsLoadingFeed] = useState(false);
+  const [isRefreshing, setIsRefreshing] = useState(false);
+  const [votingPostId, setVotingPostId] = useState<string | null>(null);
+  const [feedError, setFeedError] = useState<string | null>(null);
   const [isLoadingProfile, setIsLoadingProfile] = useState(true);
   const [isCreatingProfile, setIsCreatingProfile] = useState(false);
   const [profile, setProfile] = useState<PulseProfile | null>(null);
@@ -70,6 +78,74 @@ export default function PulseScreen() {
     };
   }, []);
 
+  const loadFeed = async (refresh = false) => {
+    if (refresh) {
+      setIsRefreshing(true);
+    } else {
+      setIsLoadingFeed(true);
+    }
+
+    setFeedError(null);
+
+    try {
+      const posts = await getPulseFeed();
+      setFeedPosts(posts);
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : "Please try again.";
+      setFeedError(message);
+    } finally {
+      setIsLoadingFeed(false);
+      setIsRefreshing(false);
+    }
+  };
+
+  useFocusEffect(
+    useCallback(() => {
+      if (step === "home" && profile) {
+        loadFeed();
+      }
+    }, [step, profile?.id])
+  );
+
+  const handleVote = async (
+    postId: string,
+    selectedVote: "up" | "down"
+  ) => {
+    if (votingPostId) return;
+
+    const currentPost = feedPosts.find((post) => post.id === postId);
+    if (!currentPost) return;
+
+    setVotingPostId(postId);
+
+    try {
+      const result = await castPulseVote(postId, selectedVote);
+
+      setFeedPosts((current) =>
+        current.map((post) =>
+          post.id === postId
+            ? {
+                ...post,
+                upvote_count: result.upvote_count,
+                downvote_count: result.downvote_count,
+                my_vote: result.my_vote,
+              }
+            : post
+        )
+      );
+    } catch (error) {
+      Alert.alert(
+        "Couldn't vote",
+        error instanceof Error ? error.message : "Please try again."
+      );
+    } finally {
+      setVotingPostId(null);
+    }
+  };
+
+
+
   const cleanUsername = username.trim();
   const isUsernameValid = /^[a-zA-Z0-9_]{3,16}$/.test(cleanUsername);
   const pulseUsername = `Verse${cleanUsername}`;
@@ -97,15 +173,6 @@ export default function PulseScreen() {
       setIsCreatingProfile(false);
     }
   };
-
-  const handleVote = (selectedVote: "up" | "down") => {
-    setVote((currentVote) =>
-      currentVote === selectedVote ? null : selectedVote
-    );
-  };
-
-  const upvotes = 128 + (vote === "up" ? 1 : 0);
-  const downvotes = 12 + (vote === "down" ? 1 : 0);
 
   if (isLoadingProfile) {
     return (
@@ -303,6 +370,13 @@ export default function PulseScreen() {
       <ScrollView
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.feedContent}
+        refreshControl={
+          <RefreshControl
+            refreshing={isRefreshing}
+            onRefresh={() => loadFeed(true)}
+            tintColor={theme.primary}
+          />
+        }
       >
         {/* HEADER */}
         <View style={styles.feedHeader}>
@@ -372,118 +446,168 @@ export default function PulseScreen() {
           </TouchableOpacity>
         </View>
 
-        {/* SAMPLE POST */}
-        <View style={styles.postCard}>
-          <View style={styles.postHeader}>
-            <View style={styles.postAvatar}>
-              <Ionicons name="person" size={19} color={theme.primary} />
-            </View>
-
-            <View style={styles.postAuthorInfo}>
-              <Text style={styles.postAuthor}>VerseMelody</Text>
-              <Text style={styles.postTime}>Global Group · 2 hours ago</Text>
-            </View>
-
+        {/* LIVE GLOBAL FEED */}
+        {isLoadingFeed && feedPosts.length === 0 ? (
+          <View style={styles.emptyFeed}>
+            <ActivityIndicator size="large" color={theme.primary} />
+            <Text style={styles.demoNote}>Loading the Global Feed...</Text>
+          </View>
+        ) : feedError && feedPosts.length === 0 ? (
+          <View style={styles.emptyFeed}>
+            <Text style={styles.postCaption}>{feedError}</Text>
             <TouchableOpacity
-              onPress={() =>
-                Alert.alert("Post options", "More post options coming soon.")
-              }
+              style={styles.playButton}
+              onPress={() => loadFeed()}
             >
-              <Ionicons
-                name="ellipsis-horizontal"
-                size={22}
-                color={theme.textSecondary}
-              />
+              <Text style={styles.playButtonText}>Try again</Text>
             </TouchableOpacity>
           </View>
-
-          <Text style={styles.postCaption}>
-            This track has been on repeat lately. The atmosphere is
-            incredible. What do you think?
-          </Text>
-
-          {/* MUSIC PREVIEW */}
-          <View style={styles.musicCard}>
-            <LinearGradient
-              colors={["#1C6665", "#123B40", "#102B2D"]}
-              style={styles.musicArtwork}
-            >
-              <Ionicons name="musical-notes" size={42} color="#58D8E8" />
-            </LinearGradient>
-
-            <View style={styles.musicInfo}>
-              <Text style={styles.musicType}>SHARED SONG</Text>
-              <Text style={styles.musicTitle}>Midnight Memories</Text>
-              <Text style={styles.musicArtist}>Demo Artist</Text>
-
-              <TouchableOpacity
-                style={styles.playButton}
-                onPress={() =>
-                  Alert.alert(
-                    "Demo player",
-                    "Music playback will be connected later."
-                  )
-                }
-              >
-                <Ionicons name="play" size={15} color="#07191B" />
-                <Text style={styles.playButtonText}>Play preview</Text>
-              </TouchableOpacity>
-            </View>
+        ) : feedPosts.length === 0 ? (
+          <View style={styles.emptyFeed}>
+            <Ionicons
+              name="musical-notes-outline"
+              size={36}
+              color={theme.primary}
+            />
+            <Text style={styles.sectionTitle}>No posts yet</Text>
+            <Text style={styles.demoNote}>
+              Be the first to share something with the Global community.
+            </Text>
           </View>
+        ) : (
+          feedPosts.map((post) => {
+            const isVoting = votingPostId === post.id;
+            const timeLabel = new Date(post.created_at).toLocaleString();
 
-          {/* VOTING */}
-          <View style={styles.voteContainer}>
-            <Text style={styles.voteHeading}>COMMUNITY VOTES</Text>
+            return (
+              <View key={post.id} style={styles.postCard}>
+                <View style={styles.postHeader}>
+                  <View style={styles.postAvatar}>
+                    <Ionicons
+                      name="person"
+                      size={19}
+                      color={theme.primary}
+                    />
+                  </View>
 
-            <View style={styles.voteActions}>
-              <TouchableOpacity
-                activeOpacity={0.75}
-                onPress={() => handleVote("up")}
-                style={[
-                  styles.voteButton,
-                  vote === "up" && styles.activeUpvote,
-                ]}
-              >
-                <Ionicons
-                  name="arrow-up"
-                  size={19}
-                  color={vote === "up" ? "#07191B" : theme.primary}
-                />
-                <Text
-                  style={[
-                    styles.voteCount,
-                    vote === "up" && styles.activeVoteText,
-                  ]}
-                >
-                  {upvotes}
-                </Text>
-              </TouchableOpacity>
+                  <View style={styles.postAuthorInfo}>
+                    <Text style={styles.postAuthor}>
+                      {post.username}
+                    </Text>
+                    <Text style={styles.postTime}>
+                      Global Group · {timeLabel}
+                    </Text>
+                  </View>
+                </View>
 
-              <TouchableOpacity
-                activeOpacity={0.75}
-                onPress={() => handleVote("down")}
-                style={[
-                  styles.voteButton,
-                  vote === "down" && styles.activeDownvote,
-                ]}
-              >
-                <Ionicons
-                  name="arrow-down"
-                  size={19}
-                  color={vote === "down" ? "#07191B" : theme.textSecondary}
-                />
-                <Text
-                  style={[
-                    styles.voteCount,
-                    vote === "down" && styles.activeVoteText,
-                  ]}
-                >
-                  {downvotes}
-                </Text>
-              </TouchableOpacity>
-            </View>
-          </View>
-        </View>
+                {!!post.content && (
+                  <Text style={styles.postCaption}>{post.content}</Text>
+                )}
+
+                {(post.song_id || post.flow_id) && (
+                  <View style={styles.musicCard}>
+                    <LinearGradient
+                      colors={["#1C6665", "#123B40", "#102B2D"]}
+                      style={styles.musicArtwork}
+                    >
+                      <Ionicons
+                        name={post.flow_id ? "videocam" : "musical-notes"}
+                        size={42}
+                        color="#58D8E8"
+                      />
+                    </LinearGradient>
+
+                    <View style={styles.musicInfo}>
+                      <Text style={styles.musicType}>
+                        {post.flow_id ? "SHARED VERSEFLOW" : "SHARED SONG"}
+                      </Text>
+                      <Text style={styles.musicTitle}>
+                        {post.flow_id ? "VerseFlow reel" : "Shared song"}
+                      </Text>
+                      <Text style={styles.musicArtist}>
+                        {post.flow_id
+                          ? `Flow ID: ${post.flow_id}`
+                          : `Song ID: ${post.song_id}`}
+                      </Text>
+                    </View>
+                  </View>
+                )}
+
+                <View style={styles.voteContainer}>
+                  <Text style={styles.voteHeading}>COMMUNITY VOTES</Text>
+
+                  <View style={styles.voteActions}>
+                    <TouchableOpacity
+                      activeOpacity={0.75}
+                      disabled={isVoting}
+                      onPress={() => handleVote(post.id, "up")}
+                      style={[
+                        styles.voteButton,
+                        post.my_vote === "up" && styles.activeUpvote,
+                      ]}
+                    >
+                      {isVoting ? (
+                        <ActivityIndicator size="small" color={theme.primary} />
+                      ) : (
+                        <>
+                          <Ionicons
+                            name="arrow-up"
+                            size={19}
+                            color={
+                              post.my_vote === "up"
+                                ? "#07191B"
+                                : theme.primary
+                            }
+                          />
+                          <Text
+                            style={[
+                              styles.voteCount,
+                              post.my_vote === "up" && styles.activeVoteText,
+                            ]}
+                          >
+                            {post.upvote_count}
+                          </Text>
+                        </>
+                      )}
+                    </TouchableOpacity>
+
+                    <TouchableOpacity
+                      activeOpacity={0.75}
+                      disabled={isVoting}
+                      onPress={() => handleVote(post.id, "down")}
+                      style={[
+                        styles.voteButton,
+                        post.my_vote === "down" && styles.activeDownvote,
+                      ]}
+                    >
+                      <Ionicons
+                        name="arrow-down"
+                        size={19}
+                        color={
+                          post.my_vote === "down"
+                            ? "#07191B"
+                            : theme.textSecondary
+                        }
+                      />
+                      <Text
+                        style={[
+                          styles.voteCount,
+                          post.my_vote === "down" && styles.activeVoteText,
+                        ]}
+                      >
+                        {post.downvote_count}
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
+
+                  <Text style={styles.postTime}>
+                    {post.reply_count} replies
+                  </Text>
+                </View>
+              </View>
+            );
+          })
+        )}
 
         {/* CREATE COMMUNITY */}
         <TouchableOpacity
@@ -513,10 +637,7 @@ export default function PulseScreen() {
           />
         </TouchableOpacity>
 
-        <Text style={styles.demoNote}>
-          You're viewing a demo feed. Community features will be connected
-          in the next development stage.
-        </Text>
+
       </ScrollView>
     </View>
   );
@@ -757,6 +878,17 @@ const styles = StyleSheet.create({
   },
 
   // FEED
+  emptyFeed: {
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: theme.backgroundElement,
+    borderWidth: 1,
+    borderColor: theme.border,
+    borderRadius: Radius.lg,
+    padding: Spacing.five,
+    gap: Spacing.two,
+    marginBottom: Spacing.three,
+  },
   feedContent: {
     paddingHorizontal: Spacing.three,
     paddingTop: Spacing.four,

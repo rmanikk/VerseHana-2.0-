@@ -38,5 +38,9 @@ export const API = {
 
   pulse: {
     profile: `${API_BASE_URL}/api/pulse/profile`,
+    feed: `${API_BASE_URL}/api/pulse/feed`,
+    posts: `${API_BASE_URL}/api/pulse/posts`,
+    vote: (postId: string) =>
+      `${API_BASE_URL}/api/pulse/posts/${postId}/vote`,
   },
 };

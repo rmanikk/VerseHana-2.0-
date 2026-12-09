@@ -3,6 +3,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
 import { router } from "expo-router";
 import { useState } from "react";
+import { createPulsePost } from "@/services/pulse-service";
 import {
   Alert,
   KeyboardAvoidingView,
@@ -19,29 +20,55 @@ import { Colors, Radius, Spacing, Typography } from "@/constants/theme";
 
 const theme = Colors.dark;
 
-type ContentType = "song" | "reel";
+type ContentType = "text" | "song" | "reel";
 
 export default function CreatePostScreen() {
-  const [contentType, setContentType] = useState<ContentType>("song");
+  const [contentType, setContentType] = useState<ContentType>("text");
   const [caption, setCaption] = useState("");
   const [selectedGroup, setSelectedGroup] = useState("Global Group");
+  const [isPublishing, setIsPublishing] = useState(false);
 
-  const handlePublish = () => {
-    if (!caption.trim()) {
+  const handlePublish = async () => {
+    const content = caption.trim();
+
+    if (contentType !== "text") {
+      Alert.alert(
+        "Coming soon",
+        "Song and VerseFlow Reel sharing are not ready yet. Select Text to publish."
+      );
+      return;
+    }
+
+    if (!content) {
       Alert.alert("Add a caption", "Write something before publishing.");
       return;
     }
 
-    Alert.alert(
-      "Demo post ready",
-      `Your ${contentType === "song" ? "song" : "VerseFlow reel"} post is ready for ${selectedGroup}. Backend publishing will be connected later.`,
-      [
-        {
-          text: "OK",
-          onPress: () => router.back(),
-        },
-      ]
-    );
+    if (isPublishing) return;
+
+    setIsPublishing(true);
+
+    try {
+      await createPulsePost(content);
+
+      Alert.alert(
+        "Post published",
+        "Your text post is now available in the Global Feed.",
+        [
+          {
+            text: "OK",
+            onPress: () => router.back(),
+          },
+        ]
+      );
+    } catch (error) {
+      Alert.alert(
+        "Couldn't publish",
+        error instanceof Error ? error.message : "Please try again."
+      );
+    } finally {
+      setIsPublishing(false);
+    }
   };
 
   const handleSelectGroup = () => {
@@ -69,8 +96,13 @@ export default function CreatePostScreen() {
 
         <Text style={styles.headerTitle}>Create Post</Text>
 
-        <TouchableOpacity onPress={handlePublish}>
-          <Text style={styles.publishHeader}>Publish</Text>
+        <TouchableOpacity
+          onPress={handlePublish}
+          disabled={isPublishing}
+        >
+          <Text style={styles.publishHeader}>
+            {isPublishing ? "Publishing..." : "Publish"}
+          </Text>
         </TouchableOpacity>
       </View>
 
@@ -82,6 +114,29 @@ export default function CreatePostScreen() {
         <Text style={styles.sectionLabel}>WHAT ARE YOU SHARING?</Text>
 
         <View style={styles.typeSelector}>
+          <TouchableOpacity
+            activeOpacity={0.8}
+            onPress={() => setContentType("text")}
+            style={[
+              styles.typeOption,
+              contentType === "text" && styles.selectedTypeOption,
+            ]}
+          >
+            <Ionicons
+              name="text"
+              size={20}
+              color={contentType === "text" ? theme.primary : theme.textMuted}
+            />
+            <Text
+              style={[
+                styles.typeText,
+                contentType === "text" && styles.selectedTypeText,
+              ]}
+            >
+              Text
+            </Text>
+          </TouchableOpacity>
+
           <TouchableOpacity
             activeOpacity={0.8}
             onPress={() => setContentType("song")}
@@ -135,17 +190,19 @@ export default function CreatePostScreen() {
           <TextInput
             value={caption}
             onChangeText={setCaption}
-            placeholder="What makes this music special to you?"
+            placeholder="What would you like to share with the community?"
             placeholderTextColor={theme.textMuted}
             multiline
-            maxLength={500}
+            maxLength={1000}
             textAlignVertical="top"
             style={styles.captionInput}
           />
 
-          <Text style={styles.characterCount}>{caption.length}/500</Text>
+          <Text style={styles.characterCount}>{caption.length}/1000</Text>
         </View>
 
+        {contentType !== "text" && (
+          <>
         <Text style={styles.sectionLabel}>
           {contentType === "song" ? "SELECT A SONG" : "SELECT A VERSEFLOW REEL"}
         </Text>
@@ -187,6 +244,9 @@ export default function CreatePostScreen() {
             color={theme.textMuted}
           />
         </TouchableOpacity>
+
+          </>
+        )}
 
         <Text style={styles.sectionLabel}>SHARE WITH</Text>
 
@@ -234,20 +294,22 @@ export default function CreatePostScreen() {
               {caption.trim() || "Your caption will appear here..."}
             </Text>
 
-            <LinearGradient
-              colors={["#1C6665", "#123B40", "#102B2D"]}
-              style={styles.previewMedia}
-            >
-              <Ionicons
-                name={contentType === "song" ? "musical-notes" : "play-circle"}
-                size={35}
-                color="#58D8E8"
-              />
-
-              <Text style={styles.previewMediaText}>
-                {contentType === "song" ? "Song preview" : "VerseFlow reel"}
-              </Text>
-            </LinearGradient>
+            {contentType !== "text" && (
+                          <LinearGradient
+                            colors={["#1C6665", "#123B40", "#102B2D"]}
+                            style={styles.previewMedia}
+                          >
+                            <Ionicons
+                              name={contentType === "song" ? "musical-notes" : "play-circle"}
+                              size={35}
+                              color="#58D8E8"
+                            />
+              
+                            <Text style={styles.previewMediaText}>
+                              {contentType === "song" ? "Song preview" : "VerseFlow reel"}
+                            </Text>
+                          </LinearGradient>
+            )}
           </View>
         </View>
 
@@ -255,9 +317,12 @@ export default function CreatePostScreen() {
           activeOpacity={0.85}
           style={styles.publishButton}
           onPress={handlePublish}
+          disabled={isPublishing}
         >
           <Ionicons name="paper-plane-outline" size={19} color="#07191B" />
-          <Text style={styles.publishButtonText}>Publish Post</Text>
+          <Text style={styles.publishButtonText}>
+            {isPublishing ? "Publishing..." : "Publish Post"}
+          </Text>
         </TouchableOpacity>
 
         <Text style={styles.footerNote}>
