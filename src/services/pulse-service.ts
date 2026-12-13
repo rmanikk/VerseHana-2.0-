@@ -35,7 +35,7 @@ export type MyPulseProfileResponse = {
 
 async function authenticatedRequest(
   url: string,
-  method: "GET" | "POST" | "PUT",
+  method: "GET" | "POST" | "PUT" | "DELETE",
   body?: unknown
 ) {
   const accessToken = await authStorage.getAccessToken();
@@ -83,18 +83,30 @@ export async function createPulseProfile(
   return data.profile as PulseProfile;
 }
 
-export async function createPulsePost(content: string): Promise<PulsePost> {
+export async function createPulsePost(
+  content: string,
+  communityId?: string | null
+): Promise<PulsePost> {
   const data = await authenticatedRequest(
     API.pulse.posts,
     "POST",
-    { content }
+    {
+      content,
+      ...(communityId ? { communityId } : {}),
+    }
   );
 
   return data.post as PulsePost;
 }
 
-export async function getPulseFeed(): Promise<PulsePost[]> {
-  const data = await authenticatedRequest(API.pulse.feed, "GET");
+export async function getPulseFeed(
+  communityId?: string | null
+): Promise<PulsePost[]> {
+  const url = communityId
+    ? `${API.pulse.feed}?communityId=${encodeURIComponent(communityId)}`
+    : API.pulse.feed;
+
+  const data = await authenticatedRequest(url, "GET");
   return data.posts as PulsePost[];
 }
 
@@ -154,4 +166,65 @@ export async function createPulseReply(
   );
 
   return data.reply as PulseReply;
+}
+
+
+export type PulseCommunity = {
+  id: string;
+  name: string;
+  slug: string;
+  description: string | null;
+  visibility: "public" | "private";
+  created_at: string;
+  owner_username: string;
+  member_count: number;
+  membership_status: "active" | "pending" | "rejected" | null;
+  membership_role?: "owner" | "admin" | "member" | null;
+};
+
+export async function getPulseCommunities(): Promise<PulseCommunity[]> {
+  const data = await authenticatedRequest(API.pulse.communities, "GET");
+  return data.communities as PulseCommunity[];
+}
+
+export async function getPulseCommunity(
+  communityId: string
+): Promise<PulseCommunity> {
+  const data = await authenticatedRequest(
+    API.pulse.community(communityId),
+    "GET"
+  );
+  return data.community as PulseCommunity;
+}
+
+export async function createPulseCommunity(input: {
+  name: string;
+  description?: string;
+  visibility: "public" | "private";
+}): Promise<PulseCommunity> {
+  const data = await authenticatedRequest(
+    API.pulse.communities,
+    "POST",
+    input
+  );
+  return data.community as PulseCommunity;
+}
+
+export async function joinPulseCommunity(
+  communityId: string
+): Promise<{ communityId: string; status: "active" | "pending" }> {
+  const data = await authenticatedRequest(
+    API.pulse.joinCommunity(communityId),
+    "POST"
+  );
+  return data.membership;
+}
+
+export async function leavePulseCommunity(
+  communityId: string
+): Promise<void> {
+  await authenticatedRequest(
+    API.pulse.leaveCommunity(communityId),
+    "DELETE"
+  );
 }

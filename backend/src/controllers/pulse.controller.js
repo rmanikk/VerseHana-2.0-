@@ -5,6 +5,8 @@ import {
   createPulseReply,
   castPulseVote,
   getPulseCommunities,
+  getPulseCommunity,
+  leavePulseCommunity,
   getPulseFeed,
   getPulseProfile,
   getPulseReplies,
@@ -101,6 +103,31 @@ export async function joinCommunity(req, res, next) {
   try {
     const membership = await joinPulseCommunity(req.user.id, req.params.communityId);
     return res.status(200).json({ success: true, membership });
+  } catch (error) {
+    next(error);
+  }
+}
+
+
+export async function getCommunity(req, res, next) {
+  try {
+    const community = await getPulseCommunity(
+      req.user.id,
+      req.params.communityId
+    );
+    return res.status(200).json({ success: true, community });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function leaveCommunity(req, res, next) {
+  try {
+    const result = await leavePulseCommunity(
+      req.user.id,
+      req.params.communityId
+    );
+    return res.status(200).json({ success: true, membership: result });
   } catch (error) {
     next(error);
   }

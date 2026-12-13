@@ -44,5 +44,12 @@ export const API = {
       `${API_BASE_URL}/api/pulse/posts/${postId}/vote`,
     replies: (postId: string) =>
       `${API_BASE_URL}/api/pulse/posts/${postId}/replies`,
+    communities: `${API_BASE_URL}/api/pulse/communities`,
+    community: (communityId: string) =>
+      `${API_BASE_URL}/api/pulse/communities/${communityId}`,
+    joinCommunity: (communityId: string) =>
+      `${API_BASE_URL}/api/pulse/communities/${communityId}/join`,
+    leaveCommunity: (communityId: string) =>
+      `${API_BASE_URL}/api/pulse/communities/${communityId}/leave`,
   },
 };

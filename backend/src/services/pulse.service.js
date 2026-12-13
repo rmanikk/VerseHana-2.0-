@@ -362,12 +362,49 @@ export async function getPulseCommunities(userId) {
      LEFT JOIN pulse_community_members mine
        ON mine.community_id = c.id AND mine.profile_id = $1
      WHERE c.visibility = 'public'
-        OR mine.status = 'active'
+        OR mine.status IN ('active', 'pending')
      GROUP BY c.id, pp.username, mine.status
      ORDER BY member_count DESC, c.created_at DESC`,
     [profile.id]
   );
   return result.rows;
+}
+
+
+export async function getPulseCommunity(userId, communityId) {
+  const profile = await requireProfile(userId);
+
+  const result = await query(
+    `SELECT c.id, c.name, c.slug, c.description, c.visibility, c.created_at,
+            pp.username AS owner_username,
+            COUNT(DISTINCT members.profile_id)::int AS member_count,
+            mine.status AS membership_status,
+            mine.role AS membership_role
+     FROM pulse_communities c
+     JOIN pulse_profiles pp ON pp.id = c.owner_id
+     LEFT JOIN pulse_community_members members
+       ON members.community_id = c.id AND members.status = 'active'
+     LEFT JOIN pulse_community_members mine
+       ON mine.community_id = c.id AND mine.profile_id = $2
+     WHERE c.id = $1
+     GROUP BY c.id, pp.username, mine.status, mine.role`,
+    [communityId, profile.id]
+  );
+
+  if (!result.rows.length) {
+    throw createError("Community not found.", 404);
+  }
+
+  const community = result.rows[0];
+
+  if (
+    community.visibility === "private" &&
+    !["active", "pending"].includes(community.membership_status)
+  ) {
+    throw createError("You do not have access to this community.", 403);
+  }
+
+  return community;
 }
 
 export async function createPulseCommunity(userId, input) {
@@ -426,4 +463,34 @@ export async function joinPulseCommunity(userId, communityId) {
     [communityId, profile.id, status]
   );
   return { communityId, status: result.rows[0].status };
+}
+
+
+export async function leavePulseCommunity(userId, communityId) {
+  const profile = await requireProfile(userId);
+
+  const membership = await query(
+    `SELECT role, status
+     FROM pulse_community_members
+     WHERE community_id = $1 AND profile_id = $2`,
+    [communityId, profile.id]
+  );
+
+  if (!membership.rows.length) {
+    throw createError("You are not a member of this community.", 404);
+  }
+
+  if (membership.rows[0].role === "owner") {
+    throw createError(
+      "Community owners cannot leave. Transfer ownership before leaving."
+    );
+  }
+
+  await query(
+    `DELETE FROM pulse_community_members
+     WHERE community_id = $1 AND profile_id = $2`,
+    [communityId, profile.id]
+  );
+
+  return { communityId, left: true };
 }

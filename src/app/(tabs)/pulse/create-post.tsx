@@ -1,12 +1,18 @@
 
 import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
-import { router } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
-import { createPulsePost } from "@/services/pulse-service";
+import {
+  createPulsePost,
+  getPulseCommunities,
+  type PulseCommunity,
+} from "@/services/pulse-service";
 import {
   Alert,
   KeyboardAvoidingView,
+  Modal,
+  ActivityIndicator,
   Platform,
   ScrollView,
   StyleSheet,
@@ -23,10 +29,22 @@ const theme = Colors.dark;
 type ContentType = "text" | "song" | "reel";
 
 export default function CreatePostScreen() {
+  const params = useLocalSearchParams<{
+    communityId?: string;
+    communityName?: string;
+  }>();
   const [contentType, setContentType] = useState<ContentType>("text");
   const [caption, setCaption] = useState("");
-  const [selectedGroup, setSelectedGroup] = useState("Global Group");
+  const [selectedGroup, setSelectedGroup] = useState(
+    params.communityName || "Global Group"
+  );
+  const [selectedCommunityId, setSelectedCommunityId] = useState<string | null>(
+    params.communityId || null
+  );
   const [isPublishing, setIsPublishing] = useState(false);
+  const [showCommunityPicker, setShowCommunityPicker] = useState(false);
+  const [availableCommunities, setAvailableCommunities] = useState<PulseCommunity[]>([]);
+  const [isLoadingCommunities, setIsLoadingCommunities] = useState(false);
 
   const handlePublish = async () => {
     const content = caption.trim();
@@ -49,11 +67,13 @@ export default function CreatePostScreen() {
     setIsPublishing(true);
 
     try {
-      await createPulsePost(content);
+      await createPulsePost(content, selectedCommunityId);
 
       Alert.alert(
         "Post published",
-        "Your text post is now available in the Global Feed.",
+        selectedCommunityId
+          ? `Your text post is now available in ${selectedGroup}.`
+          : "Your text post is now available in the Global Feed.",
         [
           {
             text: "OK",
@@ -71,14 +91,38 @@ export default function CreatePostScreen() {
     }
   };
 
-  const handleSelectGroup = () => {
-    Alert.alert("Choose community", "More communities will be available soon.", [
-      { text: "Cancel", style: "cancel" },
-      {
-        text: "Global Group",
-        onPress: () => setSelectedGroup("Global Group"),
-      },
-    ]);
+  const handleSelectGroup = async () => {
+    setShowCommunityPicker(true);
+    setIsLoadingCommunities(true);
+
+    try {
+      const communities = await getPulseCommunities();
+      const joined = communities.filter(
+        (community: PulseCommunity) =>
+          community.membership_status === "active"
+      );
+      setAvailableCommunities(joined);
+    } catch (error) {
+      setShowCommunityPicker(false);
+      Alert.alert(
+        "Couldn't load communities",
+        error instanceof Error ? error.message : "Please try again."
+      );
+    } finally {
+      setIsLoadingCommunities(false);
+    }
+  };
+
+  const selectCommunity = (community: PulseCommunity | null) => {
+    if (community) {
+      setSelectedGroup(community.name);
+      setSelectedCommunityId(community.id);
+    } else {
+      setSelectedGroup("Global Group");
+      setSelectedCommunityId(null);
+    }
+
+    setShowCommunityPicker(false);
   };
 
   return (
@@ -329,6 +373,148 @@ export default function CreatePostScreen() {
           Share your thoughts, music, and VerseFlow discoveries with the community.
         </Text>
       </ScrollView>
+
+      <Modal
+        visible={showCommunityPicker}
+        transparent
+        animationType="slide"
+        statusBarTranslucent
+        onRequestClose={() => setShowCommunityPicker(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={styles.communityModal}>
+            <View style={styles.modalHandle} />
+
+            <View style={styles.modalHeader}>
+              <View>
+                <Text style={styles.modalTitle}>Share with</Text>
+                <Text style={styles.modalSubtitle}>
+                  Choose where your post will appear
+                </Text>
+              </View>
+
+              <TouchableOpacity
+                onPress={() => setShowCommunityPicker(false)}
+                style={styles.modalClose}
+                activeOpacity={0.75}
+              >
+                <Ionicons name="close" size={22} color={theme.text} />
+              </TouchableOpacity>
+            </View>
+
+            <ScrollView
+              style={styles.communityOptions}
+              showsVerticalScrollIndicator={false}
+            >
+              <TouchableOpacity
+                activeOpacity={0.75}
+                style={[
+                  styles.communityOption,
+                  selectedCommunityId === null && styles.communityOptionSelected,
+                ]}
+                onPress={() => selectCommunity(null)}
+              >
+                <View style={styles.communityOptionIcon}>
+                  <Ionicons name="globe-outline" size={22} color={theme.primary} />
+                </View>
+
+                <View style={styles.communityOptionInfo}>
+                  <Text style={styles.communityOptionName}>Global Feed</Text>
+                  <Text style={styles.communityOptionDescription}>
+                    Share with everyone on Pulse
+                  </Text>
+                </View>
+
+                {selectedCommunityId === null && (
+                  <Ionicons name="checkmark-circle" size={22} color={theme.primary} />
+                )}
+              </TouchableOpacity>
+
+              <Text style={styles.modalSectionLabel}>YOUR COMMUNITIES</Text>
+
+              {isLoadingCommunities ? (
+                <View style={styles.communityLoading}>
+                  <ActivityIndicator size="small" color={theme.primary} />
+                  <Text style={styles.communityLoadingText}>
+                    Loading your communities...
+                  </Text>
+                </View>
+              ) : availableCommunities.length === 0 ? (
+                <View style={styles.communityEmpty}>
+                  <Ionicons
+                    name="people-outline"
+                    size={28}
+                    color={theme.textMuted}
+                  />
+                  <Text style={styles.communityEmptyTitle}>
+                    No joined communities yet
+                  </Text>
+                  <Text style={styles.communityEmptyText}>
+                    Join a community first to publish there.
+                  </Text>
+                  <TouchableOpacity
+                    onPress={() => {
+                      setShowCommunityPicker(false);
+                      router.push("/(tabs)/pulse/communities" as any);
+                    }}
+                    style={styles.browseCommunitiesButton}
+                  >
+                    <Text style={styles.browseCommunitiesText}>
+                      Browse communities
+                    </Text>
+                    <Ionicons
+                      name="arrow-forward"
+                      size={15}
+                      color={theme.primary}
+                    />
+                  </TouchableOpacity>
+                </View>
+              ) : (
+                availableCommunities.map((community) => {
+                  const selected = selectedCommunityId === community.id;
+
+                  return (
+                    <TouchableOpacity
+                      key={community.id}
+                      activeOpacity={0.75}
+                      style={[
+                        styles.communityOption,
+                        selected && styles.communityOptionSelected,
+                      ]}
+                      onPress={() => selectCommunity(community)}
+                    >
+                      <View style={styles.communityOptionIcon}>
+                        <Ionicons
+                          name="people-outline"
+                          size={21}
+                          color={theme.primary}
+                        />
+                      </View>
+
+                      <View style={styles.communityOptionInfo}>
+                        <Text style={styles.communityOptionName}>
+                          {community.name}
+                        </Text>
+                        <Text style={styles.communityOptionDescription}>
+                          {community.member_count} members
+                        </Text>
+                      </View>
+
+                      {selected && (
+                        <Ionicons
+                          name="checkmark-circle"
+                          size={22}
+                          color={theme.primary}
+                        />
+                      )}
+                    </TouchableOpacity>
+                  );
+                })
+              )}
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
     </KeyboardAvoidingView>
   );
 }
@@ -515,6 +701,161 @@ const styles = StyleSheet.create({
     fontSize: Typography.size.md,
     fontWeight: "700",
     marginTop: 3,
+  },
+
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: "rgba(0,0,0,0.68)",
+    justifyContent: "flex-end",
+  },
+
+  communityModal: {
+    backgroundColor: theme.backgroundElement,
+    borderTopLeftRadius: 26,
+    borderTopRightRadius: 26,
+    paddingHorizontal: Spacing.three,
+    paddingTop: Spacing.two,
+    paddingBottom: Spacing.five,
+    maxHeight: "78%",
+    borderWidth: 1,
+    borderColor: theme.border,
+  },
+
+  modalHandle: {
+    width: 42,
+    height: 4,
+    borderRadius: 4,
+    backgroundColor: theme.textMuted,
+    opacity: 0.5,
+    alignSelf: "center",
+    marginBottom: Spacing.three,
+  },
+
+  modalHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginBottom: Spacing.three,
+  },
+
+  modalTitle: {
+    color: theme.text,
+    fontSize: Typography.size.lg,
+    fontWeight: "800",
+  },
+
+  modalSubtitle: {
+    color: theme.textMuted,
+    fontSize: Typography.size.xs,
+    marginTop: 4,
+  },
+
+  modalClose: {
+    width: 38,
+    height: 38,
+    borderRadius: Radius.pill,
+    backgroundColor: theme.backgroundSelected,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+
+  communityOptions: {
+    flexGrow: 0,
+  },
+
+  modalSectionLabel: {
+    color: theme.textMuted,
+    fontSize: 10,
+    fontWeight: "800",
+    letterSpacing: 1.1,
+    marginTop: Spacing.four,
+    marginBottom: Spacing.two,
+  },
+
+  communityOption: {
+    flexDirection: "row",
+    alignItems: "center",
+    padding: Spacing.two,
+    borderRadius: Radius.md,
+    borderWidth: 1,
+    borderColor: "transparent",
+    marginBottom: Spacing.two,
+  },
+
+  communityOptionSelected: {
+    backgroundColor: theme.backgroundSelected,
+    borderColor: theme.primary,
+  },
+
+  communityOptionIcon: {
+    width: 42,
+    height: 42,
+    borderRadius: Radius.md,
+    backgroundColor: theme.backgroundSelected,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+
+  communityOptionInfo: {
+    flex: 1,
+    marginLeft: Spacing.two,
+  },
+
+  communityOptionName: {
+    color: theme.text,
+    fontSize: Typography.size.sm,
+    fontWeight: "700",
+  },
+
+  communityOptionDescription: {
+    color: theme.textMuted,
+    fontSize: Typography.size.xs,
+    marginTop: 4,
+  },
+
+  communityLoading: {
+    alignItems: "center",
+    paddingVertical: Spacing.five,
+    gap: Spacing.two,
+  },
+
+  communityLoadingText: {
+    color: theme.textMuted,
+    fontSize: Typography.size.sm,
+  },
+
+  communityEmpty: {
+    alignItems: "center",
+    paddingVertical: Spacing.four,
+    paddingHorizontal: Spacing.three,
+  },
+
+  communityEmptyTitle: {
+    color: theme.text,
+    fontSize: Typography.size.sm,
+    fontWeight: "700",
+    marginTop: Spacing.two,
+  },
+
+  communityEmptyText: {
+    color: theme.textMuted,
+    fontSize: Typography.size.xs,
+    textAlign: "center",
+    marginTop: 5,
+  },
+
+  browseCommunitiesButton: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 7,
+    marginTop: Spacing.three,
+    padding: Spacing.two,
+  },
+
+  browseCommunitiesText: {
+    color: theme.primary,
+    fontSize: Typography.size.sm,
+    fontWeight: "700",
   },
 
   previewSection: {

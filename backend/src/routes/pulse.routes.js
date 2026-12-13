@@ -6,6 +6,8 @@ import {
   createMyPulseProfile,
   createPost,
   getFeed,
+  getCommunity,
+  leaveCommunity,
   getMyPulseProfile,
   joinCommunity,
   listCommunities,
@@ -30,6 +32,8 @@ router.post("/posts/:postId/replies", addReply);
 
 router.get("/communities", listCommunities);
 router.post("/communities", addCommunity);
+router.get("/communities/:communityId", getCommunity);
 router.post("/communities/:communityId/join", joinCommunity);
+router.delete("/communities/:communityId/leave", leaveCommunity);
 
 export default router;

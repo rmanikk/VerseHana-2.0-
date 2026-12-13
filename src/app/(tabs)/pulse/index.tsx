@@ -17,7 +17,7 @@ import { useCallback, useEffect, useState } from "react";
 import { RefreshControl } from "react-native";
 
 import { Colors, Radius, Spacing, Typography } from "@/constants/theme";
-import { router, useFocusEffect } from "expo-router";
+import { router, useFocusEffect, type Href } from "expo-router";
 import {
   createPulseProfile,
   getMyPulseProfile,
@@ -555,29 +555,23 @@ export default function PulseScreen() {
           </TouchableOpacity>
         </View>
 
-        {/* GROUP SELECTOR */}
-        <TouchableOpacity
-          activeOpacity={0.8}
-          style={styles.groupSelector}
-          onPress={() =>
-            Alert.alert("Communities", "Group discovery will be added next.")
-          }
-        >
-          <View style={styles.groupIcon}>
-            <Ionicons name="globe-outline" size={21} color={theme.primary} />
+        {/* PULSE NAVIGATION */}
+        <View style={styles.pulseNavigation}>
+          <View style={[styles.pulseNavItem, styles.pulseNavItemActive]}>
+            <Ionicons name="globe-outline" size={18} color={theme.background} />
+            <Text style={styles.pulseNavTextActive}>Global Feed</Text>
           </View>
 
-          <View style={styles.groupInfo}>
-            <Text style={styles.groupLabel}>CURRENT COMMUNITY</Text>
-            <Text style={styles.groupName}>Global Group</Text>
-          </View>
-
-          <Ionicons
-            name="chevron-down"
-            size={20}
-            color={theme.textSecondary}
-          />
-        </TouchableOpacity>
+          <TouchableOpacity
+            activeOpacity={0.8}
+            style={styles.pulseNavItem}
+            onPress={() => router.push("/(tabs)/pulse/communities" as Href)}
+          >
+            <Ionicons name="people-outline" size={18} color={theme.textSecondary} />
+            <Text style={styles.pulseNavText}>Communities</Text>
+            <Ionicons name="arrow-forward" size={15} color={theme.textMuted} />
+          </TouchableOpacity>
+        </View>
 
 {/* COMPOSER */}
 <TouchableOpacity
@@ -1209,6 +1203,40 @@ const styles = StyleSheet.create({
     borderColor: theme.border,
     alignItems: "center",
     justifyContent: "center",
+  },
+  pulseNavigation: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: Spacing.two,
+    padding: 5,
+    marginBottom: Spacing.three,
+    borderRadius: Radius.lg,
+    backgroundColor: theme.backgroundElement,
+    borderWidth: 1,
+    borderColor: theme.border,
+  },
+  pulseNavItem: {
+    flex: 1,
+    minHeight: 44,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 7,
+    paddingHorizontal: Spacing.two,
+    borderRadius: Radius.md,
+  },
+  pulseNavItemActive: {
+    backgroundColor: theme.primary,
+  },
+  pulseNavText: {
+    color: theme.textSecondary,
+    fontSize: Typography.size.sm,
+    fontWeight: "700",
+  },
+  pulseNavTextActive: {
+    color: theme.background,
+    fontSize: Typography.size.sm,
+    fontWeight: "800",
   },
   groupSelector: {
     flexDirection: "row",
