@@ -1,3 +1,5 @@
+import jwt from "jsonwebtoken";
+
 export class VerseServerIntegrationError extends Error {
   constructor(message, statusCode = 502) {
     super(message);
@@ -140,4 +142,36 @@ export async function getVerseServerMoodArtists(moodSlug) {
   return requestVerseServerCatalogue(
     `/api/v1/versehana-catalogue/moods/${encodeURIComponent(moodSlug)}/artists`
   );
+}
+
+export const flowRoot = "/api/v1/versehana/flows";
+
+export async function requestPublishedFlow(account, path, { method, body, range, signal }) {
+  const base = process.env.VERSESERVER_API_URL?.trim().replace(/\/+$/, "");
+  const secret = process.env.VERSEHANA_SERVICE_SECRET?.trim();
+  if (!base || !secret) throw new VerseServerIntegrationError("Flows unavailable.", 503);
+
+  const endpoint = new URL(base);
+  if (endpoint.protocol !== "https:" && !["localhost", "127.0.0.1", "[::1]"].includes(endpoint.hostname)) {
+    throw new VerseServerIntegrationError("Secure Flow service URL required.", 503);
+  }
+
+  const name = account.full_name?.trim() || account.username?.trim();
+  const sub = String(account.id);
+  if (!name || name.length > 160 || !sub || sub.length > 191 || sub !== sub.trim()) {
+    throw new VerseServerIntegrationError("Invalid Flow account.", 403);
+  }
+  const assertion = jwt.sign({ sub, name, role: "USER" }, Buffer.from(secret, "utf8"), {
+    algorithm: "HS256", issuer: "versehana", audience: "verseserver-flows", expiresIn: 120,
+  });
+  return fetch(base + flowRoot + path, {
+    method, redirect: "error", signal,
+    headers: {
+      "x-versehana-service-secret": secret,
+      Authorization: "Bearer " + assertion,
+      ...(range && { Range: range }),
+      ...(body && { "Content-Type": "application/json" }),
+    },
+    body: body && JSON.stringify(body),
+  });
 }

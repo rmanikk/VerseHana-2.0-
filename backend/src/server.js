@@ -8,6 +8,7 @@ import healthRoutes from "./routes/health.routes.js";
 import authRoutes from "./routes/auth.routes.js";
 import oauthRoutes from "./routes/oauth.routes.js";
 import verseflowRoutes from "./routes/verseflow.routes.js";
+import flows from "./routes/flows.routes.js";
 
 import notFound from "./middleware/notFound.js";
 import errorHandler from "./middleware/errorHandler.js";
@@ -57,6 +58,7 @@ app.get("/", (req, res) => {
 app.use("/api/health", healthRoutes);
 app.use("/api/auth", authRoutes);
 app.use("/api/oauth", oauthRoutes);
+app.use("/api/flows", flows);
 app.use("/api/verseflow", verseflowRoutes);
 app.use("/api/flow-requests", flowRequestRoutes);
 app.use("/api/playlists", playlistRoutes);
