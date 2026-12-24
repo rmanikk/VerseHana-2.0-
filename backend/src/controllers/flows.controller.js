@@ -36,7 +36,12 @@ export function publishedFlow(action, schema = {}) {
     }
 
     const abort = new AbortController();
-    res.on("close", () => abort.abort());
+    const disconnect = () => {
+      if (!res.writableEnded) abort.abort();
+    };
+    req.once("aborted", disconnect);
+    res.once("close", disconnect);
+    if (req.aborted || res.destroyed) disconnect();
     const timeout = setTimeout(() => abort.abort(), 20000);
     try {
       const {
@@ -45,6 +50,7 @@ export function publishedFlow(action, schema = {}) {
         "SELECT id, full_name, username FROM users WHERE id=$1 AND is_active=TRUE",
         [req.user.id],
       );
+      if (res.destroyed || req.aborted) return;
       if (!account) return fail(401, "Your account is unavailable.");
       const upstream = await requestPublishedFlow(account, path, {
         method: req.method,
@@ -55,8 +61,10 @@ export function publishedFlow(action, schema = {}) {
       if (!upstream.ok) {
         await upstream.body?.cancel();
         if (upstream.status === 416) {
-          const contentRange = upstream.headers.get("content-range");
-          if (contentRange) res.set("Content-Range", contentRange);
+          for (const key of ["content-range", "accept-ranges"]) {
+            const value = upstream.headers.get(key);
+            if (value) res.set(key, value);
+          }
           return res.sendStatus(416);
         }
         if (upstream.status === 404)
@@ -95,17 +103,16 @@ export function publishedFlow(action, schema = {}) {
           expiresInSeconds: result.data.expiresInSeconds,
         };
       }
-      if (params?.data.category)
-        result.data = result.data.filter(
-          (flow) => flow.category === params.data.category,
-        );
       res.status(upstream.status).json(result);
     } catch (error) {
-      if (res.destroyed || res.headersSent) return;
+      if (req.aborted || res.destroyed || res.writableEnded || res.headersSent)
+        return;
       if (error instanceof VerseServerIntegrationError)
         return fail(error.statusCode, error.message);
       return fail(502, "Could not reach Flow service.");
     } finally {
+      req.off("aborted", disconnect);
+      res.off("close", disconnect);
       clearTimeout(timeout);
     }
   };

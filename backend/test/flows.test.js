@@ -16,8 +16,10 @@ const token = jwt.sign({ sub: account.id, type: "access" }, auth, {
 });
 let base, proxy, upstream;
 const seen = [];
+let streamClosed;
 before(async () => {
   Object.assign(process.env, {
+    NODE_ENV: "test",
     JWT_SECRET: auth,
     VERSEHANA_SERVICE_SECRET: secret,
   });
@@ -38,13 +40,10 @@ before(async () => {
       res.json({ success: true, data, ...extra });
     if (req.path === "/api/v1/flow-requests") return ok({ id: "r" });
     if (req.path === root) {
-      const data =
-        req.query.page === "2"
-          ? []
-          : [
-              { id: "a", category: "GLOBAL" },
-              { id: "b", category: "HINDI" },
-            ];
+      const data = [
+        { id: "a", category: "GLOBAL" },
+        { id: "b", category: "HINDI" },
+      ].filter((flow) => flow.category === req.query.category);
       return ok(data, {
         pagination: {
           page: Number(req.query.page),
@@ -72,8 +71,17 @@ before(async () => {
         playbackUrl: root + "/a/media?ticket=signed",
         expiresInSeconds: 300,
       });
+    if (req.path.endsWith("/views")) return ok({ counted: true });
     if (req.path.endsWith("/media")) {
-      if (req.get("Range") === "bytes=999-") return res.sendStatus(416);
+      if (req.get("Range") === "bytes=2-") {
+        res.once("close", () => streamClosed(!res.writableEnded));
+        res.status(206).type("video/mp4").write("x");
+        return;
+      }
+      if (req.get("Range") === "bytes=999-")
+        return res
+          .set({ "Content-Range": "bytes */42", "Accept-Ranges": "bytes" })
+          .sendStatus(416);
       return res
         .status(206)
         .set({
@@ -148,7 +156,7 @@ test("assertions bind the account and expire, ignoring client identity", async (
   assert.equal(claims.name, "Public Name");
   assert.equal(claims.sub, account.id);
   assert.equal(claims.role, "USER");
-  assert.ok(claims.exp - claims.iat <= 300);
+  assert.equal(claims.exp - claims.iat, 120);
   assert.throws(() => jwt.verify(assertion, auth));
   assert.throws(() =>
     jwt.verify(assertion, secret, { clockTimestamp: claims.exp }),
@@ -156,12 +164,21 @@ test("assertions bind the account and expire, ignoring client identity", async (
 });
 test("category, pagination, empty page, detail and invalid inputs", async () => {
   const page = await (await call("?category=GLOBAL&limit=8")).json();
+  assert.equal(page.success, true);
+  assert.deepEqual(page.pagination, {
+    page: 1,
+    limit: 8,
+    total: 1,
+    totalPages: 1,
+  });
   assert.deepEqual(page.data, [{ id: "a", category: "GLOBAL" }]);
   assert.match(seen.at(-1).url, /category=GLOBAL/);
   const empty = await (await call("?category=NEPALI&page=2")).json();
   assert.deepEqual(empty.data, []);
   assert.equal(empty.pagination.page, 2);
-  assert.equal((await call("/a")).status, 200);
+  const detail = await call("/a");
+  assert.equal(detail.status, 200);
+  assert.deepEqual(await detail.json(), { success: true, data: { id: "a" } });
   for (const path of [
     "?category=ADMIN_CHOICE",
     "?category=GLOBAL&page=0",
@@ -206,18 +223,25 @@ test("ticket, Range streaming, 416 and receipt forwarding", async () => {
   const res = await range("bytes=0-1");
   assert.equal(res.status, 206);
   assert.equal(await res.text(), "ab");
+  assert.equal(res.headers.get("content-length"), "2");
+  assert.equal(res.headers.get("content-type"), "video/mp4");
   assert.equal(res.headers.get("content-range"), "bytes 0-1/42");
   assert.equal(res.headers.get("accept-ranges"), "bytes");
   assert.equal(seen.at(-1).headers.range, "bytes=0-1");
   assert.equal(seen.at(-1).url, root + "/a/media?ticket=signed");
   const receipt = res.headers.get("x-view-receipt");
   assert.equal(receipt, "receipt");
-  for (const invalid of ["bytes=999-", "bytes=1-2,4-5"])
-    assert.equal((await range(invalid)).status, 416);
-  assert.equal(
-    (await call("/a/views", "POST", { receipt, watchedSeconds: 3.1 })).status,
-    200,
-  );
+  const invalid = await range("bytes=999-");
+  assert.equal(invalid.status, 416);
+  assert.equal(invalid.headers.get("content-range"), "bytes */42");
+  assert.equal(invalid.headers.get("accept-ranges"), "bytes");
+  assert.equal((await range("bytes=1-2,4-5")).status, 416);
+  const view = await call("/a/views", "POST", { receipt, watchedSeconds: 3.1 });
+  assert.equal(view.status, 200);
+  assert.deepEqual(await view.json(), {
+    success: true,
+    data: { counted: true },
+  });
   assert.deepEqual(seen.at(-1).body, { receipt, watchedSeconds: 3.1 });
 });
 test("existing Flow Request validation and authenticated requester", async () => {
@@ -235,3 +259,19 @@ test("existing Flow Request validation and authenticated requester", async () =>
   );
   assert.equal(seen.at(-1).body.requesterUserId, account.id);
 });
+test(
+  "disconnect during a partial response cancels the upstream media stream",
+  { timeout: 5000 },
+  async () => {
+    const closed = new Promise((resolve) => {
+      streamClosed = resolve;
+    });
+    const response = await call("/a/media", "GET", undefined, {
+      Range: "bytes=2-",
+      "X-Playback-Ticket": "signed",
+    });
+    assert.equal(response.status, 206);
+    await response.body.cancel();
+    assert.equal(await closed, true);
+  },
+);

@@ -20,6 +20,7 @@ export default function Video({ flow, active }: Props) {
   const [error, setError] = useState("");
   const [attempt, retry] = useState(0);
   useEffect(() => {
+    if (!active || paused || session || error) return;
     const controller = new AbortController();
     flows
       .playback(flow.id, controller.signal)
@@ -30,7 +31,7 @@ export default function Video({ flow, active }: Props) {
         if (!controller.signal.aborted) setError(message(e));
       });
     return () => controller.abort();
-  }, [flow.id, attempt]);
+  }, [flow.id, attempt, active, paused, session, error]);
   function restart() {
     setSession(undefined);
     setError("");

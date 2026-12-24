@@ -1,3 +1,4 @@
+import { fetch as streamFetch } from "expo/fetch";
 import { API } from "@/constants/api";
 import { authStorage } from "./auth-storage";
 
@@ -32,20 +33,29 @@ export function credits(flow: Flow) {
 
 const base = API.baseUrl + "/api";
 const expired = "Please sign in again to use VerseFlow.";
-async function fetchWithTimeout(url: string, options: RequestInit) {
+async function withTimeout<T>(
+  signal: AbortSignal | null | undefined,
+  run: (signal: AbortSignal) => Promise<T>,
+) {
   const controller = new AbortController();
   const abort = () => controller.abort();
-  if (options.signal?.aborted) abort();
-  options.signal?.addEventListener("abort", abort);
+  if (signal?.aborted) abort();
+  signal?.addEventListener("abort", abort);
   const timeout = setTimeout(abort, 30000);
   try {
-    return await fetch(url, { ...options, signal: controller.signal });
-  } catch {
-    throw Error("Connection interrupted. Please retry.");
+    return await run(controller.signal);
   } finally {
     clearTimeout(timeout);
-    options.signal?.removeEventListener("abort", abort);
+    signal?.removeEventListener("abort", abort);
   }
+}
+
+function fetchWithTimeout(url: string, options: RequestInit) {
+  return withTimeout(options.signal, (signal) =>
+    fetch(url, { ...options, signal }),
+  ).catch(() => {
+    throw Error("Connection interrupted. Please retry.");
+  });
 }
 
 const refreshing = new Map<string, Promise<string>>();
@@ -163,13 +173,30 @@ export const flows = {
     };
     // Native VideoView does not expose response headers. Keep the receipt
     // from the first byte of the same authenticated stream across later ranges.
-    const probe = await fetchWithTimeout(source.uri, {
-      headers: { ...source.headers, Range: "bytes=0-0" },
-      signal,
+    const receipt = await withTimeout(signal, async (probeSignal) => {
+      const probe = await streamFetch(source.uri, {
+        headers: { ...source.headers, Range: "bytes=0-0" },
+        signal: probeSignal,
+      });
+      const value = probe.headers.get("x-view-receipt")?.trim();
+      const body = probe.body;
+      if (probe.status !== 206 || !value || !body) {
+        await body?.cancel().catch(() => {});
+        throw Error(probe.status === 401 ? expired : "Unable to start video.");
+      }
+      // Bound the read even if an upstream server ignores the requested length.
+      const reader = body.getReader();
+      try {
+        const first = await reader.read();
+        if (first.value?.byteLength !== 1 || !(await reader.read()).done) {
+          await reader.cancel();
+          throw Error("Invalid video probe.");
+        }
+        return value;
+      } finally {
+        reader.releaseLock();
+      }
     });
-    const receipt = probe.headers.get("x-view-receipt");
-    if (probe.status !== 206 || !receipt)
-      throw Error(probe.status === 401 ? expired : "Unable to start video.");
     return {
       source,
       receipt,
